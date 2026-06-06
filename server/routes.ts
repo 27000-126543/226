@@ -120,7 +120,7 @@ router.post('/operation-plans/generate', async (req: Request, res: Response) => 
   try {
     const { date } = req.body;
     const result = await generateOperationPlan(date);
-    res.json(result);
+    res.json({ success: true, data: result });
   } catch (e: any) {
     res.status(500).json({ success: false, message: e.message });
   }
@@ -130,7 +130,7 @@ router.post('/operation-plans/generate', async (req: Request, res: Response) => 
 router.get('/traffic', async (_req: Request, res: Response) => {
   try {
     const data = await getRealTimeTraffic();
-    res.json({ success: true, ...data });
+    res.json({ success: true, data });
   } catch (e: any) {
     res.status(500).json({ success: false, message: e.message });
   }
@@ -140,7 +140,7 @@ router.put('/traffic/:facilityId', async (req: Request, res: Response) => {
   try {
     const { facilityId } = req.params;
     const result = await updateTraffic(facilityId, req.body);
-    res.json(result);
+    res.json({ success: true, data: result });
   } catch (e: any) {
     res.status(500).json({ success: false, message: e.message });
   }
@@ -149,7 +149,7 @@ router.put('/traffic/:facilityId', async (req: Request, res: Response) => {
 router.post('/traffic/simulate', async (_req: Request, res: Response) => {
   try {
     const data = await simulateTrafficUpdate();
-    res.json({ success: true, ...data });
+    res.json({ success: true, data });
   } catch (e: any) {
     res.status(500).json({ success: false, message: e.message });
   }
@@ -177,7 +177,7 @@ router.put('/fast-pass/:facilityId', async (req: Request, res: Response) => {
   try {
     const { facilityId } = req.params;
     const result = await updateFastPassStrategy(facilityId, req.body);
-    res.json(result);
+    res.json({ success: true, data: result });
   } catch (e: any) {
     res.status(500).json({ success: false, message: e.message });
   }
@@ -187,7 +187,7 @@ router.post('/fast-pass/:facilityId/allocate', async (req: Request, res: Respons
   try {
     const { facilityId } = req.params;
     const result = await allocateFastPass(facilityId);
-    res.json(result);
+    res.json({ success: true, data: result });
   } catch (e: any) {
     res.status(500).json({ success: false, message: e.message });
   }
@@ -217,7 +217,7 @@ router.put('/maintenance/orders/:id/status', async (req: Request, res: Response)
     const { id } = req.params;
     const { status } = req.body;
     const result = await updateMaintenanceOrderStatus(id, status);
-    res.json(result);
+    res.json({ success: true, data: result });
   } catch (e: any) {
     res.status(500).json({ success: false, message: e.message });
   }
@@ -226,7 +226,7 @@ router.put('/maintenance/orders/:id/status', async (req: Request, res: Response)
 router.post('/maintenance/check-generate', async (_req: Request, res: Response) => {
   try {
     const result = await checkAndGenerateMaintenanceOrders();
-    res.json({ success: true, ...result });
+    res.json({ success: true, data: result });
   } catch (e: any) {
     res.status(500).json({ success: false, message: e.message });
   }
@@ -245,7 +245,7 @@ router.put('/maintenance/inventory/:id', async (req: Request, res: Response) => 
   try {
     const { id } = req.params;
     const result = await updateInventory(id, req.body);
-    res.json(result);
+    res.json({ success: true, data: result });
   } catch (e: any) {
     res.status(500).json({ success: false, message: e.message });
   }
@@ -283,7 +283,7 @@ router.post('/schedules/generate', async (req: Request, res: Response) => {
   try {
     const { startDate, endDate } = req.body;
     const result = await generateSchedule(startDate, endDate);
-    res.json(result);
+    res.json({ success: true, data: result });
   } catch (e: any) {
     res.status(500).json({ success: false, message: e.message });
   }
@@ -312,7 +312,7 @@ router.put('/shift-changes/:id/approve', async (req: Request, res: Response) => 
     const { id } = req.params;
     const { approved } = req.body;
     const result = await approveShiftChange(id, approved);
-    res.json(result);
+    res.json({ success: true, data: result });
   } catch (e: any) {
     res.status(500).json({ success: false, message: e.message });
   }
@@ -332,7 +332,7 @@ router.put('/safety/monitoring/:facilityId', async (req: Request, res: Response)
   try {
     const { facilityId } = req.params;
     const result = await updateSafetyParameter(facilityId, req.body);
-    res.json(result);
+    res.json({ success: true, data: result });
   } catch (e: any) {
     res.status(500).json({ success: false, message: e.message });
   }
@@ -351,7 +351,7 @@ router.post('/safety/evacuation/trigger', async (req: Request, res: Response) =>
   try {
     const { reason } = req.body;
     const result = await triggerEvacuation(reason);
-    res.json(result);
+    res.json({ success: true, data: result });
   } catch (e: any) {
     res.status(500).json({ success: false, message: e.message });
   }
@@ -360,7 +360,7 @@ router.post('/safety/evacuation/trigger', async (req: Request, res: Response) =>
 router.post('/safety/evacuation/cancel', async (_req: Request, res: Response) => {
   try {
     const result = await cancelEvacuation();
-    res.json(result);
+    res.json({ success: true, data: result });
   } catch (e: any) {
     res.status(500).json({ success: false, message: e.message });
   }
@@ -399,7 +399,7 @@ router.put('/alerts/:id/resolve', async (req: Request, res: Response) => {
   try {
     const { id } = req.params;
     const result = await resolveAlert(id, req.body.resolvedBy);
-    res.json(result);
+    res.json({ success: true, data: result });
   } catch (e: any) {
     res.status(500).json({ success: false, message: e.message });
   }
@@ -419,7 +419,7 @@ router.put('/tickets/:id', async (req: Request, res: Response) => {
   try {
     const { id } = req.params;
     const result = await updateTicket(id, req.body);
-    res.json(result);
+    res.json({ success: true, data: result });
   } catch (e: any) {
     res.status(500).json({ success: false, message: e.message });
   }
@@ -429,7 +429,7 @@ router.post('/tickets/:id/qrcode', async (req: Request, res: Response) => {
   try {
     const { id } = req.params;
     const result = await generateTicketQRCode(id);
-    res.json(result);
+    res.json({ success: true, data: result });
   } catch (e: any) {
     res.status(500).json({ success: false, message: e.message });
   }
@@ -439,7 +439,7 @@ router.post('/tickets/verify', async (req: Request, res: Response) => {
   try {
     const { qrCode } = req.body;
     const result = await verifyTicketQRCode(qrCode);
-    res.json(result);
+    res.json({ success: true, data: result });
   } catch (e: any) {
     res.status(500).json({ success: false, message: e.message });
   }
@@ -449,7 +449,7 @@ router.post('/tickets/redeem', async (req: Request, res: Response) => {
   try {
     const { qrCode } = req.body;
     const result = await redeemTicket(qrCode);
-    res.json(result);
+    res.json({ success: true, data: result });
   } catch (e: any) {
     res.status(500).json({ success: false, message: e.message });
   }
@@ -470,7 +470,7 @@ router.get('/tickets/statistics', async (req: Request, res: Response) => {
     const startDate = req.query.startDate as string | undefined;
     const endDate = req.query.endDate as string | undefined;
     const stats = await getTicketStatistics(startDate, endDate);
-    res.json({ success: true, ...stats });
+    res.json({ success: true, data: stats });
   } catch (e: any) {
     res.status(500).json({ success: false, message: e.message });
   }
@@ -480,7 +480,7 @@ router.get('/tickets/statistics', async (req: Request, res: Response) => {
 router.get('/statistics', async (req: Request, res: Response) => {
   try {
     const result = await getStatistics(req.query as any);
-    res.json({ success: true, ...result });
+    res.json({ success: true, data: result });
   } catch (e: any) {
     res.status(500).json({ success: false, message: e.message });
   }

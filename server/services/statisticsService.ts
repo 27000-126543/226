@@ -78,8 +78,13 @@ export async function getStatistics(params: {
 }
 
 export async function generateMonthlyReportPDF(year: number, month: number): Promise<Buffer> {
+  const { createRequire } = await import('module');
+  const require = createRequire(import.meta.url);
+  
   const jsPDFModule = require('jspdf');
   const jsPDF = jsPDFModule.jsPDF || jsPDFModule.default || jsPDFModule;
+  const autoTableModule = require('jspdf-autotable');
+  const autoTable = autoTableModule.default || autoTableModule;
   
   const startDate = dayjs(`${year}-${month}-01`).format('YYYY-MM-DD');
   const endDate = dayjs(`${year}-${month}-01`).endOf('month').format('YYYY-MM-DD');
@@ -104,103 +109,136 @@ export async function generateMonthlyReportPDF(year: number, month: number): Pro
   
   doc.setFontSize(20);
   doc.setFont('helvetica', 'bold');
-  doc.text('Amusement Park Monthly Report', 105, 25, { align: 'center' });
+  doc.text('游乐园月度运营报告', 105, 25, { align: 'center' });
   
   doc.setFontSize(12);
   doc.setFont('helvetica', 'normal');
-  doc.text(`Period: ${startDate} to ${endDate}`, 105, 35, { align: 'center' });
-  doc.text(`Generated: ${dayjs().format('YYYY-MM-DD HH:mm:ss')}`, 105, 42, { align: 'center' });
+  doc.text(`报告期间: ${startDate} 至 ${endDate}`, 105, 35, { align: 'center' });
+  doc.text(`生成时间: ${dayjs().format('YYYY-MM-DD HH:mm:ss')}`, 105, 42, { align: 'center' });
 
   let yPos = 60;
-  const lineHeight = 7;
   
-  function drawSection(title: string) {
-    doc.setFontSize(14);
-    doc.setFont('helvetica', 'bold');
-    doc.text(title, 20, yPos);
-    yPos += lineHeight + 3;
-    doc.setDrawColor(200, 200, 200);
-    doc.line(20, yPos, 190, yPos);
-    yPos += lineHeight;
-  }
+  doc.setFontSize(14);
+  doc.setFont('helvetica', 'bold');
+  doc.text('一、运营概况', 20, yPos);
+  yPos += 10;
 
-  function drawRow(cols: string[], colWidths: number[], isHeader: boolean = false) {
-    if (yPos > 270) {
-      doc.addPage();
-      yPos = 20;
-    }
-    doc.setFontSize(isHeader ? 11 : 10);
-    doc.setFont('helvetica', isHeader ? 'bold' : 'normal');
-    if (isHeader) {
-      doc.setFillColor(240, 240, 240);
-      doc.rect(20, yPos - 5, 170, lineHeight + 2, 'F');
-    }
-    let x = 20;
-    cols.forEach((col, i) => {
-      doc.text(String(col).substring(0, Math.floor(colWidths[i] / 2)), x, yPos);
-      x += colWidths[i];
-    });
-    yPos += lineHeight + 2;
-  }
+  const overviewData = [
+    ['总游客量', `${stats.summary.totalVisitors.toLocaleString()} 人次`],
+    ['平均排队时间', `${stats.summary.avgWaitTime} 分钟`],
+    ['平均设备利用率', `${stats.summary.avgUtilization}%`],
+    ['总营收', `¥ ${stats.summary.totalRevenue.toLocaleString()}`],
+    ['运营设施数', `${facilities.filter((f: any) => f.status === '运行中').length} / ${facilities.length}`]
+  ];
 
-  drawSection('1. Overview');
-  drawRow(['Metric', 'Value'], [70, 100], true);
-  drawRow(['Total Visitors', `${stats.summary.totalVisitors.toLocaleString()}`], [70, 100]);
-  drawRow(['Avg Wait Time', `${stats.summary.avgWaitTime} min`], [70, 100]);
-  drawRow(['Avg Utilization', `${stats.summary.avgUtilization}%`], [70, 100]);
-  drawRow(['Total Revenue', `¥ ${stats.summary.totalRevenue.toLocaleString()}`], [70, 100]);
-  drawRow(['Active Facilities', `${facilities.filter((f: any) => f.status === '运行中').length} / ${facilities.length}`], [70, 100]);
-
-  yPos += 5;
-  drawSection('2. Area Statistics');
-  drawRow(['Area', 'Visitors', 'Revenue', 'Avg Wait'], [45, 35, 45, 45], true);
-  Object.entries(stats.byArea).forEach(([area, data]: [string, any]) => {
-    drawRow([
-      area.substring(0, 8),
-      String(data.visitors),
-      `¥${(data.revenue / 1000).toFixed(0)}k`,
-      `${data.avgWait}min`
-    ], [45, 35, 45, 45]);
+  autoTable(doc, {
+    startY: yPos,
+    head: [['指标', '数值']],
+    body: overviewData,
+    theme: 'grid',
+    headStyles: { fillColor: [22, 119, 255], textColor: 255, fontSize: 10, fontStyle: 'bold' },
+    bodyStyles: { fontSize: 10 },
+    columnStyles: { 0: { cellWidth: 60 }, 1: { cellWidth: 80 } }
   });
 
-  yPos += 5;
-  drawSection('3. Ticket Sales');
-  drawRow(['Ticket Type', 'Sold', 'Revenue'], [70, 40, 60], true);
-  ticketStats.forEach((t: any) => {
-    drawRow([
-      String(t.name).substring(0, 15),
-      String(t.sold || 0),
-      `¥${((t.revenue || 0) / 1000).toFixed(1)}k`
-    ], [70, 40, 60]);
+  yPos = (doc as any).lastAutoTable.finalY + 15;
+
+  doc.setFontSize(14);
+  doc.setFont('helvetica', 'bold');
+  doc.text('二、各区域运营数据', 20, yPos);
+  yPos += 10;
+
+  const areaData = Object.entries(stats.byArea).map(([area, data]: [string, any]) => [
+    area,
+    data.visitors.toLocaleString(),
+    `¥ ${data.revenue.toLocaleString()}`,
+    `${data.avgWait} 分钟`
+  ]);
+
+  autoTable(doc, {
+    startY: yPos,
+    head: [['区域', '游客量', '营收', '平均排队时间']],
+    body: areaData,
+    theme: 'grid',
+    headStyles: { fillColor: [82, 196, 26], textColor: 255, fontSize: 9, fontStyle: 'bold' },
+    bodyStyles: { fontSize: 9 }
   });
 
-  yPos += 5;
-  drawSection('4. Top Facilities');
-  drawRow(['Facility', 'Area', 'Visitors', 'Util'], [50, 40, 40, 40], true);
-  const topFacilities = facilities.map((f: any) => {
+  yPos = (doc as any).lastAutoTable.finalY + 15;
+
+  if (yPos > 250) {
+    doc.addPage();
+    yPos = 20;
+  }
+
+  doc.setFontSize(14);
+  doc.setFont('helvetica', 'bold');
+  doc.text('三、票务销售统计', 20, yPos);
+  yPos += 10;
+
+  const ticketData = ticketStats.map((t: any) => [
+    t.name,
+    t.sold || 0,
+    `¥ ${(t.revenue || 0).toLocaleString()}`
+  ]);
+
+  autoTable(doc, {
+    startY: yPos,
+    head: [['票种', '销售量', '销售额']],
+    body: ticketData,
+    theme: 'grid',
+    headStyles: { fillColor: [250, 173, 20], textColor: 255, fontSize: 10, fontStyle: 'bold' },
+    bodyStyles: { fontSize: 10 }
+  });
+
+  yPos = (doc as any).lastAutoTable.finalY + 15;
+
+  if (yPos > 250) {
+    doc.addPage();
+    yPos = 20;
+  }
+
+  doc.setFontSize(14);
+  doc.setFont('helvetica', 'bold');
+  doc.text('四、设施运营明细', 20, yPos);
+  yPos += 10;
+
+  const facilityStats: any[] = [];
+  facilities.forEach((f: any) => {
     const fStats = stats.data.filter((d: any) => d.facility_id === f.id);
     const totalVisitors = fStats.reduce((sum: number, d: any) => sum + d.total_visitors, 0);
+    const avgWait = fStats.length > 0 
+      ? Math.round(fStats.reduce((sum: number, d: any) => sum + d.avg_wait_time, 0) / fStats.length)
+      : 0;
     const avgUtil = fStats.length > 0
       ? Math.round(fStats.reduce((sum: number, d: any) => sum + d.utilization_rate, 0) / fStats.length)
       : 0;
-    return { name: f.name, area: f.area, visitors: totalVisitors, util: avgUtil };
-  }).sort((a: any, b: any) => b.visitors - a.visitors).slice(0, 8);
-  
-  topFacilities.forEach((f: any) => {
-    drawRow([
-      f.name.substring(0, 10),
-      f.area.substring(0, 6),
-      String(f.visitors),
-      `${f.util}%`
-    ], [50, 40, 40, 40]);
+    
+    facilityStats.push([
+      f.name,
+      f.area,
+      f.status,
+      totalVisitors.toLocaleString(),
+      `${avgWait} 分钟`,
+      `${avgUtil}%`
+    ]);
   });
 
-  yPos += 8;
+  autoTable(doc, {
+    startY: yPos,
+    head: [['设施名称', '区域', '状态', '游客量', '平均排队', '利用率']],
+    body: facilityStats,
+    theme: 'grid',
+    headStyles: { fillColor: [135, 206, 235], textColor: [0, 0, 0], fontSize: 8, fontStyle: 'bold' },
+    bodyStyles: { fontSize: 8 }
+  });
+
+  yPos = (doc as any).lastAutoTable.finalY + 10;
   doc.setFontSize(10);
   doc.setFont('helvetica', 'italic');
   doc.setTextColor(150, 150, 150);
-  doc.text('--- End of Report ---', 105, Math.min(yPos + 10, 285), { align: 'center' });
-  doc.text('Amusement Park Intelligent Management System', 105, Math.min(yPos + 18, 293), { align: 'center' });
+  doc.text('--- 报告结束 ---', 105, Math.min(yPos + 10, 285), { align: 'center' });
+  doc.text('游乐园智能调度与设备管理系统', 105, Math.min(yPos + 18, 293), { align: 'center' });
 
   return Buffer.from(doc.output('arraybuffer'));
 }

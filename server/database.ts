@@ -15,6 +15,11 @@ let db: Database | null = null;
 export async function initDatabase(): Promise<Database> {
   const SQL = await initSqlJs();
   
+  const dataDir = path.dirname(DB_PATH);
+  if (!fs.existsSync(dataDir)) {
+    fs.mkdirSync(dataDir, { recursive: true });
+  }
+  
   if (fs.existsSync(DB_PATH)) {
     const buffer = fs.readFileSync(DB_PATH);
     db = new SQL.Database(buffer);
