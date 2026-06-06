@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { Table, Button, DatePicker, Card, Row, Col, Tag, Space, message, Spin } from 'antd';
 import { CalendarOutlined, SunOutlined, CloudOutlined, ThunderboltOutlined, RobotOutlined } from '@ant-design/icons';
 import dayjs, { Dayjs } from 'dayjs';
+import api from '@/api';
 import { OperationPlan as OperationPlanType, WeatherForecast, Holiday } from '../types';
 
 const OperationPlan: React.FC = () => {
@@ -20,26 +21,21 @@ const OperationPlan: React.FC = () => {
     setLoading(true);
     const dateStr = selectedDate.format('YYYY-MM-DD');
     try {
-      if (window.electronAPI) {
-        const [plansData, weatherData, holidaysData] = await Promise.all([
-          window.electronAPI.getOperationPlans(dateStr),
-          window.electronAPI.getWeatherForecast(),
-          window.electronAPI.getHolidays()
-        ]);
-        setPlans(plansData);
-        const todayWeather = weatherData.find(w => w.date === dateStr);
-        setWeather(todayWeather || null);
-        const todayHoliday = holidaysData.find(h => h.date === dateStr);
-        setHoliday(todayHoliday || null);
-      } else {
-        setPlans(mockPlans);
-        setWeather(mockWeather);
-        setHoliday(mockHoliday);
-      }
+      const [plansData, weatherData, holidaysData] = await Promise.all([
+        api.operationPlans.getByDate(dateStr),
+        api.weather.getForecast(),
+        api.holidays.getAll()
+      ]);
+      setPlans(plansData);
+      const todayWeather = Array.isArray(weatherData) ? weatherData.find((w: any) => w.date === dateStr) : null;
+      setWeather(todayWeather || null);
+      const todayHoliday = Array.isArray(holidaysData) ? holidaysData.find((h: any) => h.date === dateStr) : null;
+      setHoliday(todayHoliday || null);
     } catch (e) {
-      setPlans(mockPlans);
-      setWeather(mockWeather);
-      setHoliday(mockHoliday);
+      message.error('加载数据失败，请稍后重试');
+      setPlans([]);
+      setWeather(null);
+      setHoliday(null);
     }
     setLoading(false);
   };
@@ -48,21 +44,15 @@ const OperationPlan: React.FC = () => {
     setGenerating(true);
     const dateStr = selectedDate.format('YYYY-MM-DD');
     try {
-      if (window.electronAPI) {
-        const result = await window.electronAPI.generateOperationPlan(dateStr);
-        if (result.success) {
-          message.success(`成功生成 ${result.generated} 条运营计划`);
-          loadPlanData();
-        } else {
-          message.error('生成失败');
-        }
+      const result = await api.operationPlans.generate(dateStr);
+      if (result && result.success !== false) {
+        message.success(`成功生成运营计划`);
+        loadPlanData();
       } else {
-        await new Promise(resolve => setTimeout(resolve, 1000));
-        message.success('成功生成 12 条运营计划');
-        setPlans(mockPlans);
+        message.error(result?.message || '生成失败');
       }
     } catch (e) {
-      message.error('生成失败');
+      message.error('生成失败，请稍后重试');
     }
     setGenerating(false);
   };
@@ -172,32 +162,5 @@ const OperationPlan: React.FC = () => {
     </div>
   );
 };
-
-const mockPlans: OperationPlanType[] = [
-  { id: '1', date: '2026-06-06', facility_id: '1', facility_name: '雷霆过山车', area: '冒险世界', start_time: '09:00', end_time: '21:00', shifts: 4, estimated_visitors: 2500, status: '开放' },
-  { id: '2', date: '2026-06-06', facility_id: '2', facility_name: '梦幻摩天轮', area: '梦幻王国', start_time: '09:00', end_time: '21:00', shifts: 4, estimated_visitors: 1800, status: '开放' },
-  { id: '3', date: '2026-06-06', facility_id: '3', facility_name: '旋转木马', area: '童话小镇', start_time: '09:00', end_time: '20:00', shifts: 3, estimated_visitors: 1200, status: '开放' },
-  { id: '4', date: '2026-06-06', facility_id: '4', facility_name: '激流探险', area: '水上乐园', start_time: '10:00', end_time: '19:00', shifts: 3, estimated_visitors: 900, status: '维护' },
-  { id: '5', date: '2026-06-06', facility_id: '5', facility_name: '太空坠落', area: '未来科技城', start_time: '09:00', end_time: '21:00', shifts: 4, estimated_visitors: 2200, status: '开放' },
-  { id: '6', date: '2026-06-06', facility_id: '6', facility_name: '疯狂大摆锤', area: '冒险世界', start_time: '09:00', end_time: '20:00', shifts: 3, estimated_visitors: 1600, status: '开放' },
-  { id: '7', date: '2026-06-06', facility_id: '7', facility_name: '加勒比海盗', area: '探险岛', start_time: '09:00', end_time: '20:00', shifts: 3, estimated_visitors: 1400, status: '开放' },
-  { id: '8', date: '2026-06-06', facility_id: '8', facility_name: '欢乐碰碰车', area: '欢乐时光区', start_time: '09:00', end_time: '21:00', shifts: 4, estimated_visitors: 1000, status: '开放' },
-  { id: '9', date: '2026-06-06', facility_id: '9', facility_name: '星际探险', area: '未来科技城', start_time: '10:00', end_time: '20:00', shifts: 3, estimated_visitors: 1500, status: '开放' },
-  { id: '10', date: '2026-06-06', facility_id: '10', facility_name: '惊魂鬼屋', area: '冒险世界', start_time: '10:00', end_time: '21:00', shifts: 3, estimated_visitors: 800, status: '开放' },
-  { id: '11', date: '2026-06-06', facility_id: '11', facility_name: '大峡谷漂流', area: '探险岛', start_time: '10:00', end_time: '19:00', shifts: 3, estimated_visitors: 1100, status: '开放' },
-  { id: '12', date: '2026-06-06', facility_id: '12', facility_name: '小飞象', area: '童话小镇', start_time: '09:00', end_time: '20:00', shifts: 3, estimated_visitors: 900, status: '开放' }
-];
-
-const mockWeather: WeatherForecast = {
-  id: '1',
-  date: '2026-06-06',
-  condition: '晴',
-  temperature_min: 22,
-  temperature_max: 32,
-  precipitation: 10,
-  wind_speed: 8
-};
-
-const mockHoliday: Holiday | null = null;
 
 export default OperationPlan;

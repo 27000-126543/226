@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { 
   Row, Col, Card, Table, Tag, Button, Space, Modal, Form, 
-  Select, Input, Statistic, message, Progress, Popconfirm 
+  Select, Input, Statistic, message, Progress, Popconfirm, InputNumber
 } from 'antd';
 import {
   ToolOutlined,
@@ -15,6 +15,7 @@ import {
 } from '@ant-design/icons';
 import ReactECharts from 'echarts-for-react';
 import { MaintenanceOrder, InventoryItem, Facility } from '../types';
+import api from '@/api';
 
 const { Option } = Select;
 const { TextArea } = Input;
@@ -24,6 +25,7 @@ const Maintenance: React.FC = () => {
   const [inventory, setInventory] = useState<InventoryItem[]>([]);
   const [facilities, setFacilities] = useState<Facility[]>([]);
   const [isModalVisible, setIsModalVisible] = useState(false);
+  const [loading, setLoading] = useState(false);
   const [form] = Form.useForm();
 
   useEffect(() => {
@@ -31,25 +33,20 @@ const Maintenance: React.FC = () => {
   }, []);
 
   const loadData = async () => {
+    setLoading(true);
     try {
-      if (window.electronAPI) {
-        const [o, i, f] = await Promise.all([
-          window.electronAPI.getMaintenanceOrders(),
-          window.electronAPI.getInventory(),
-          window.electronAPI.getFacilities()
-        ]);
-        setOrders(o);
-        setInventory(i);
-        setFacilities(f);
-      } else {
-        setOrders(mockOrders);
-        setInventory(mockInventory);
-        setFacilities(mockFacilities);
-      }
+      const [ordersData, inventoryData, facilitiesData] = await Promise.all([
+        api.maintenance.getOrders(),
+        api.maintenance.getInventory(),
+        api.facilities.getAll()
+      ]);
+      setOrders(ordersData);
+      setInventory(inventoryData);
+      setFacilities(facilitiesData);
     } catch (e) {
-      setOrders(mockOrders);
-      setInventory(mockInventory);
-      setFacilities(mockFacilities);
+      message.error('加载数据失败，请稍后重试');
+    } finally {
+      setLoading(false);
     }
   };
 
@@ -278,7 +275,7 @@ const Maintenance: React.FC = () => {
       key: 'action',
       width: 120,
       render: (_: any, record: InventoryItem) => (
-        <Button type="link" size="small" onClick={() => handleUpdateInventory(record.id)}>
+        <Button type="link" size="small" onClick={() => handleUpdateInventory(record)}>
           更新库存
         </Button>
       )
@@ -287,29 +284,21 @@ const Maintenance: React.FC = () => {
 
   const handleStartOrder = async (id: string) => {
     try {
-      if (window.electronAPI) {
-        await window.electronAPI.updateMaintenanceOrder(id, { status: 'in_progress' });
-      }
-      setOrders(prev => prev.map(o => 
-        o.id === id ? { ...o, status: 'in_progress' } : o
-      ));
+      await api.maintenance.updateOrderStatus(id, 'in_progress');
+      await loadData();
       message.success('工单已开始处理');
     } catch (e) {
-      message.error('操作失败');
+      message.error('操作失败，请稍后重试');
     }
   };
 
   const handleCompleteOrder = async (id: string) => {
     try {
-      if (window.electronAPI) {
-        await window.electronAPI.updateMaintenanceOrder(id, { status: 'completed', completed_at: new Date().toISOString() });
-      }
-      setOrders(prev => prev.map(o => 
-        o.id === id ? { ...o, status: 'completed', completed_at: new Date().toISOString() } : o
-      ));
+      await api.maintenance.updateOrderStatus(id, 'completed');
+      await loadData();
       message.success('工单已完成');
     } catch (e) {
-      message.error('操作失败');
+      message.error('操作失败，请稍后重试');
     }
   };
 
@@ -318,59 +307,48 @@ const Maintenance: React.FC = () => {
       setOrders(prev => prev.filter(o => o.id !== id));
       message.success('工单已删除');
     } catch (e) {
-      message.error('删除失败');
+      message.error('删除失败，请稍后重试');
     }
   };
 
   const handleGenerateOrders = async () => {
     try {
-      if (window.electronAPI) {
-        const result = await window.electronAPI.createMaintenanceOrder({
-          facility_id: facilities[0]?.id,
-          facility_name: facilities[0]?.name,
-          type: '定期保养',
-          priority: '中',
-          description: '系统自动生成：根据运行时长触发定期保养',
-          assigned_team: '维修一组',
-          status: 'pending',
-          estimated_duration: 120,
-          created_at: new Date().toISOString()
-        });
-        setOrders(prev => [result, ...prev]);
+      const result = await api.maintenance.checkGenerate();
+      await loadData();
+      if (result?.generated) {
+        message.success(`已自动生成 ${result.generated} 条维保工单`);
       } else {
-        const newOrder: MaintenanceOrder = {
-          id: Date.now().toString(),
-          facility_id: '1',
-          facility_name: '雷霆过山车',
-          type: '定期保养',
-          priority: '中',
-          description: '系统自动生成：根据运行时长触发定期保养',
-          assigned_team: '维修一组',
-          status: 'pending',
-          estimated_duration: 120,
-          created_at: new Date().toISOString()
-        };
-        setOrders(prev => [newOrder, ...prev]);
+        message.success('已自动生成维保工单');
       }
-      message.success('已自动生成维保工单');
     } catch (e) {
-      message.error('生成失败');
+      message.error('生成失败，请稍后重试');
     }
   };
 
-  const handleUpdateInventory = (id: string) => {
+  const handleUpdateInventory = (record: InventoryItem) => {
+    let newQuantity = record.quantity;
     Modal.confirm({
       title: '更新库存',
       content: (
         <Form layout="vertical">
           <Form.Item label="新库存数量">
-            <InputNumber min={0} style={{ width: '100%' }} />
+            <InputNumber 
+              min={0} 
+              style={{ width: '100%' }} 
+              defaultValue={record.quantity}
+              onChange={(value) => { newQuantity = value || 0; }}
+            />
           </Form.Item>
         </Form>
       ),
       onOk: async () => {
-        message.success('库存已更新');
-        loadData();
+        try {
+          await api.maintenance.updateInventory(record.id, { quantity: newQuantity });
+          await loadData();
+          message.success('库存已更新');
+        } catch (e) {
+          message.error('库存更新失败，请稍后重试');
+        }
       }
     });
   };
@@ -385,23 +363,19 @@ const Maintenance: React.FC = () => {
       const values = await form.validateFields();
       const facility = facilities.find(f => f.id === values.facility_id);
       
-      const newOrder: MaintenanceOrder = {
-        id: Date.now().toString(),
+      const newOrderData = {
         ...values,
         facility_name: facility?.name,
         status: 'pending',
         created_at: new Date().toISOString()
       };
 
-      if (window.electronAPI) {
-        await window.electronAPI.createMaintenanceOrder(newOrder);
-      }
-      
-      setOrders(prev => [newOrder, ...prev]);
+      await api.maintenance.createOrder(newOrderData);
+      await loadData();
       setIsModalVisible(false);
       message.success('工单创建成功');
     } catch (e) {
-      message.error('创建失败');
+      message.error('创建失败，请稍后重试');
     }
   };
 
@@ -410,7 +384,7 @@ const Maintenance: React.FC = () => {
       <div className="page-header">
         <div className="page-title">设施维保管理</div>
         <Space>
-          <Button icon={<ReloadOutlined />} onClick={loadData}>刷新数据</Button>
+          <Button icon={<ReloadOutlined />} onClick={loadData} loading={loading}>刷新数据</Button>
           <Button icon={<PlusOutlined />} type="primary" onClick={handleCreateOrder}>
             创建工单
           </Button>
@@ -519,6 +493,7 @@ const Maintenance: React.FC = () => {
               size="middle"
               pagination={{ pageSize: 8 }}
               scroll={{ y: 400 }}
+              loading={loading}
             />
           </Card>
         </Col>
@@ -533,6 +508,7 @@ const Maintenance: React.FC = () => {
               rowKey="id"
               size="middle"
               pagination={{ pageSize: 8 }}
+              loading={loading}
             />
           </Card>
         </Col>
@@ -615,38 +591,5 @@ const Maintenance: React.FC = () => {
     </div>
   );
 };
-
-const mockOrders: MaintenanceOrder[] = [
-  { id: '1', facility_id: '1', facility_name: '雷霆过山车', type: '定期保养', priority: '高', description: '设备运行时长达到500小时，需要进行全面保养和检查', assigned_team: '维修一组', status: 'in_progress', parts_needed: '轴承、润滑油', estimated_duration: 120, created_at: '2026-06-06 10:00:00' },
-  { id: '2', facility_id: '4', facility_name: '激流探险', type: '故障维修', priority: '紧急', description: '水泵异响，需要紧急检修', assigned_team: '维修二组', status: 'pending', parts_needed: '水泵密封件', estimated_duration: 180, created_at: '2026-06-06 13:30:00' },
-  { id: '3', facility_id: '2', facility_name: '梦幻摩天轮', type: '安全检查', priority: '中', description: '月度安全例行检查', assigned_team: '维修一组', status: 'completed', parts_needed: '-', estimated_duration: 60, created_at: '2026-06-05 09:00:00', completed_at: '2026-06-05 10:30:00' },
-  { id: '4', facility_id: '5', facility_name: '太空坠落', type: '零部件更换', priority: '高', description: '液压系统密封圈老化，需要更换', assigned_team: '维修三组', status: 'in_progress', parts_needed: '密封圈套装', estimated_duration: 90, created_at: '2026-06-06 08:00:00' },
-  { id: '5', facility_id: '8', facility_name: '欢乐碰碰车', type: '定期保养', priority: '低', description: '常规保养，检查车辆电池和轮胎', assigned_team: '维修二组', status: 'completed', parts_needed: '-', estimated_duration: 45, created_at: '2026-06-04 14:00:00', completed_at: '2026-06-04 14:45:00' },
-  { id: '6', facility_id: '9', facility_name: '星际探险', type: '故障维修', priority: '中', description: '4D投影设备偶尔黑屏，需要检查', assigned_team: '维修三组', status: 'pending', parts_needed: '投影灯泡', estimated_duration: 60, created_at: '2026-06-06 12:00:00' },
-  { id: '7', facility_id: '10', facility_name: '惊魂鬼屋', type: '安全检查', priority: '中', description: '消防设施和应急通道检查', assigned_team: undefined, status: 'pending', parts_needed: '-', estimated_duration: 30, created_at: '2026-06-06 11:00:00' },
-  { id: '8', facility_id: '11', facility_name: '大峡谷漂流', type: '定期保养', priority: '高', description: '漂流艇安全检查和绳索更换', assigned_team: '维修一组', status: 'pending', parts_needed: '安全绳、救生衣', estimated_duration: 150, created_at: '2026-06-06 09:30:00' }
-];
-
-const mockInventory: InventoryItem[] = [
-  { id: '1', name: '轴承', category: '机械零件', quantity: 15, min_stock: 20, unit: '个', last_updated: '2026-06-05 16:00:00' },
-  { id: '2', name: '液压油', category: '润滑油', quantity: 85, min_stock: 30, unit: '升', last_updated: '2026-06-04 10:00:00' },
-  { id: '3', name: '保险丝', category: '电气元件', quantity: 45, min_stock: 50, unit: '个', last_updated: '2026-06-06 08:30:00' },
-  { id: '4', name: '传动皮带', category: '机械零件', quantity: 8, min_stock: 10, unit: '条', last_updated: '2026-06-03 14:00:00' },
-  { id: '5', name: '电机碳刷', category: '电气元件', quantity: 25, min_stock: 15, unit: '副', last_updated: '2026-06-05 11:00:00' },
-  { id: '6', name: '安全压杆', category: '安全装置', quantity: 12, min_stock: 5, unit: '个', last_updated: '2026-06-02 09:00:00' },
-  { id: '7', name: '密封圈', category: '密封件', quantity: 25, min_stock: 30, unit: '个', last_updated: '2026-06-06 10:00:00' },
-  { id: '8', name: 'PLC模块', category: '电子元件', quantity: 5, min_stock: 3, unit: '块', last_updated: '2026-06-01 15:00:00' }
-];
-
-const mockFacilities: Facility[] = [
-  { id: '1', name: '雷霆过山车', type: '过山车', capacity: 24, duration: 5, height_limit: 140, status: '运行中', area: '冒险世界', x_position: 150, y_position: 120, total_runs: 500, total_runtime: 2500 },
-  { id: '2', name: '梦幻摩天轮', type: '摩天轮', capacity: 120, duration: 15, height_limit: 0, status: '运行中', area: '梦幻王国', x_position: 400, y_position: 100, total_runs: 200, total_runtime: 3000 },
-  { id: '4', name: '激流探险', type: '激流勇进', capacity: 20, duration: 10, height_limit: 120, status: '维护中', area: '水上乐园', x_position: 200, y_position: 300, total_runs: 350, total_runtime: 3500 },
-  { id: '5', name: '太空坠落', type: '跳楼机', capacity: 16, duration: 3, height_limit: 130, status: '运行中', area: '未来科技城', x_position: 700, y_position: 250, total_runs: 600, total_runtime: 1800 },
-  { id: '8', name: '欢乐碰碰车', type: '碰碰车', capacity: 20, duration: 10, height_limit: 100, status: '运行中', area: '欢乐时光区', x_position: 350, y_position: 280, total_runs: 700, total_runtime: 7000 },
-  { id: '9', name: '星际探险', type: '4D影院', capacity: 60, duration: 12, height_limit: 0, status: '运行中', area: '未来科技城', x_position: 650, y_position: 400, total_runs: 300, total_runtime: 3600 },
-  { id: '10', name: '惊魂鬼屋', type: '鬼屋', capacity: 10, duration: 15, height_limit: 120, status: '运行中', area: '冒险世界', x_position: 250, y_position: 450, total_runs: 250, total_runtime: 3750 },
-  { id: '11', name: '大峡谷漂流', type: '漂流', capacity: 30, duration: 20, height_limit: 110, status: '运行中', area: '探险岛', x_position: 450, y_position: 500, total_runs: 200, total_runtime: 4000 }
-];
 
 export default Maintenance;

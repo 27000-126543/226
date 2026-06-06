@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Row, Col, Card, Table, Tag, Progress, Space, Alert, Button, Switch, InputNumber, Form, Statistic } from 'antd';
+import { Row, Col, Card, Table, Tag, Progress, Space, Alert, Button, Switch, InputNumber, Form, Statistic, message } from 'antd';
 import {
   EnvironmentOutlined,
   TeamOutlined,
@@ -8,6 +8,7 @@ import {
   ReloadOutlined
 } from '@ant-design/icons';
 import ReactECharts from 'echarts-for-react';
+import api from '@/api';
 import { RealTimeTraffic, FastPassStrategy, Alert as AlertType } from '../types';
 
 const TrafficMonitoring: React.FC = () => {
@@ -15,6 +16,7 @@ const TrafficMonitoring: React.FC = () => {
   const [fastPassStrategies, setFastPassStrategies] = useState<FastPassStrategy[]>([]);
   const [alerts, setAlerts] = useState<AlertType[]>([]);
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
   const [form] = Form.useForm();
 
   useEffect(() => {
@@ -24,25 +26,35 @@ const TrafficMonitoring: React.FC = () => {
   }, []);
 
   const loadData = async () => {
+    setLoading(true);
     try {
-      if (window.electronAPI) {
-        const [t, f, a] = await Promise.all([
-          window.electronAPI.getRealTimeTraffic(),
-          window.electronAPI.getFastPassStrategy(),
-          window.electronAPI.getAlerts()
-        ]);
-        setTraffic(t);
-        setFastPassStrategies(f);
-        setAlerts(a.filter(alert => alert.status === 'active' && (alert.type === '客流预警' || alert.level === 'danger' || alert.level === 'critical')));
-      } else {
-        setTraffic(mockTraffic);
-        setFastPassStrategies(mockFastPassStrategies);
-        setAlerts(mockAlerts);
-      }
+      const [t, f, a] = await Promise.all([
+        api.traffic.getAll(),
+        api.fastPass.getAll(),
+        api.alerts.getAll()
+      ]);
+      setTraffic(Array.isArray(t) ? t : []);
+      setFastPassStrategies(Array.isArray(f) ? f : []);
+      const filteredAlerts = Array.isArray(a) ? a.filter((alert: any) => 
+        alert.status === 'active' && (alert.type === '客流预警' || alert.level === 'danger' || alert.level === 'critical')
+      ) : [];
+      setAlerts(filteredAlerts);
     } catch (e) {
-      setTraffic(mockTraffic);
-      setFastPassStrategies(mockFastPassStrategies);
-      setAlerts(mockAlerts);
+      message.error('加载数据失败，请稍后重试');
+      setTraffic([]);
+      setFastPassStrategies([]);
+      setAlerts([]);
+    }
+    setLoading(false);
+  };
+
+  const handleSimulate = async () => {
+    try {
+      await api.traffic.simulate();
+      message.success('模拟数据已更新');
+      loadData();
+    } catch (e) {
+      message.error('模拟失败，请稍后重试');
     }
   };
 
@@ -211,28 +223,22 @@ const TrafficMonitoring: React.FC = () => {
   const handleSave = async (id: string) => {
     try {
       const values = await form.validateFields();
-      if (window.electronAPI) {
-        await window.electronAPI.updateFastPassStrategy({ id, ...values });
-      }
-      setFastPassStrategies(prev => prev.map(item => 
-        item.id === id ? { ...item, ...values, last_updated: new Date().toISOString() } : item
-      ));
+      await api.fastPass.update(id, values);
+      message.success('保存成功');
+      loadData();
       setEditingId(null);
     } catch (e) {
-      console.error('保存失败', e);
+      message.error('保存失败，请稍后重试');
     }
   };
 
   const handleToggleEnabled = async (id: string, enabled: boolean) => {
     try {
-      if (window.electronAPI) {
-        await window.electronAPI.updateFastPassStrategy({ id, enabled: enabled ? 1 : 0 });
-      }
-      setFastPassStrategies(prev => prev.map(item => 
-        item.id === id ? { ...item, enabled: enabled ? 1 : 0, last_updated: new Date().toISOString() } : item
-      ));
+      await api.fastPass.update(id, { enabled: enabled ? 1 : 0 });
+      message.success('更新成功');
+      loadData();
     } catch (e) {
-      console.error('更新失败', e);
+      message.error('更新失败，请稍后重试');
     }
   };
 
@@ -319,7 +325,10 @@ const TrafficMonitoring: React.FC = () => {
     <div>
       <div className="page-header">
         <div className="page-title">实时客流监控</div>
-        <Button icon={<ReloadOutlined />} onClick={loadData}>刷新数据</Button>
+        <Space>
+          <Button icon={<ReloadOutlined />} onClick={loadData}>刷新数据</Button>
+          <Button type="primary" onClick={handleSimulate}>模拟客流变化</Button>
+        </Space>
       </div>
 
       {alerts.length > 0 && (
@@ -351,6 +360,7 @@ const TrafficMonitoring: React.FC = () => {
               prefix={<TeamOutlined style={{ color: '#1677ff' }} />}
               valueStyle={{ color: '#1677ff' }}
               suffix="人"
+              loading={loading}
             />
           </Card>
         </Col>
@@ -362,6 +372,7 @@ const TrafficMonitoring: React.FC = () => {
               prefix={<EnvironmentOutlined style={{ color: '#faad14' }} />}
               valueStyle={{ color: avgWaitTime > 30 ? '#ff4d4f' : '#faad14' }}
               suffix="分钟"
+              loading={loading}
             />
           </Card>
         </Col>
@@ -373,6 +384,7 @@ const TrafficMonitoring: React.FC = () => {
               prefix={<WarningOutlined style={{ color: '#ff4d4f' }} />}
               valueStyle={{ color: '#ff4d4f' }}
               suffix="个"
+              loading={loading}
             />
           </Card>
         </Col>
@@ -384,6 +396,7 @@ const TrafficMonitoring: React.FC = () => {
               prefix={<RocketOutlined style={{ color: '#52c41a' }} />}
               valueStyle={{ color: '#52c41a' }}
               suffix={`/ ${fastPassStrategies.length}`}
+              loading={loading}
             />
           </Card>
         </Col>
@@ -391,7 +404,7 @@ const TrafficMonitoring: React.FC = () => {
 
       <Row gutter={[16, 16]}>
         <Col span={24}>
-          <Card title="各区域客流密度热力图">
+          <Card title="各区域客流密度热力图" loading={loading}>
             <ReactECharts option={getHeatmapOption()} style={{ height: 200 }} />
           </Card>
         </Col>
@@ -399,7 +412,7 @@ const TrafficMonitoring: React.FC = () => {
 
       <Row gutter={[16, 16]} style={{ marginTop: 16 }}>
         <Col span={10}>
-          <Card title="各区域游客分布">
+          <Card title="各区域游客分布" loading={loading}>
             <ReactECharts option={getAreaTrafficTrendOption()} style={{ height: 400 }} />
           </Card>
         </Col>
@@ -412,6 +425,7 @@ const TrafficMonitoring: React.FC = () => {
               size="middle"
               pagination={{ pageSize: 6 }}
               scroll={{ y: 350 }}
+              loading={loading}
             />
           </Card>
         </Col>
@@ -427,6 +441,7 @@ const TrafficMonitoring: React.FC = () => {
                 rowKey="id"
                 size="middle"
                 pagination={{ pageSize: 8 }}
+                loading={loading}
               />
             </Form>
           </Card>
@@ -435,35 +450,5 @@ const TrafficMonitoring: React.FC = () => {
     </div>
   );
 };
-
-const mockTraffic: RealTimeTraffic[] = [
-  { id: '1', facility_id: '1', facility_name: '雷霆过山车', timestamp: new Date().toISOString(), queue_length: 65, wait_time: 45, current_visitors: 180, area: '冒险世界' },
-  { id: '2', facility_id: '2', facility_name: '梦幻摩天轮', timestamp: new Date().toISOString(), queue_length: 45, wait_time: 30, current_visitors: 150, area: '梦幻王国' },
-  { id: '3', facility_id: '3', facility_name: '旋转木马', timestamp: new Date().toISOString(), queue_length: 25, wait_time: 15, current_visitors: 100, area: '童话小镇' },
-  { id: '4', facility_id: '5', facility_name: '太空坠落', timestamp: new Date().toISOString(), queue_length: 75, wait_time: 55, current_visitors: 200, area: '未来科技城' },
-  { id: '5', facility_id: '6', facility_name: '疯狂大摆锤', timestamp: new Date().toISOString(), queue_length: 50, wait_time: 35, current_visitors: 160, area: '冒险世界' },
-  { id: '6', facility_id: '7', facility_name: '加勒比海盗', timestamp: new Date().toISOString(), queue_length: 35, wait_time: 25, current_visitors: 120, area: '探险岛' },
-  { id: '7', facility_id: '8', facility_name: '欢乐碰碰车', timestamp: new Date().toISOString(), queue_length: 20, wait_time: 12, current_visitors: 80, area: '欢乐时光区' },
-  { id: '8', facility_id: '9', facility_name: '星际探险', timestamp: new Date().toISOString(), queue_length: 55, wait_time: 40, current_visitors: 170, area: '未来科技城' },
-  { id: '9', facility_id: '10', facility_name: '惊魂鬼屋', timestamp: new Date().toISOString(), queue_length: 30, wait_time: 20, current_visitors: 90, area: '冒险世界' },
-  { id: '10', facility_id: '11', facility_name: '大峡谷漂流', timestamp: new Date().toISOString(), queue_length: 40, wait_time: 28, current_visitors: 130, area: '探险岛' },
-  { id: '11', facility_id: '12', facility_name: '小飞象', timestamp: new Date().toISOString(), queue_length: 15, wait_time: 8, current_visitors: 60, area: '童话小镇' },
-  { id: '12', facility_id: '15', facility_name: '太空梭', timestamp: new Date().toISOString(), queue_length: 70, wait_time: 50, current_visitors: 190, area: '未来科技城' }
-];
-
-const mockFastPassStrategies: FastPassStrategy[] = [
-  { id: '1', facility_id: '1', facility_name: '雷霆过山车', enabled: 1, max_passes_per_hour: 60, min_wait_time_threshold: 20, current_allocated: 45, last_updated: new Date().toISOString() },
-  { id: '2', facility_id: '2', facility_name: '梦幻摩天轮', enabled: 1, max_passes_per_hour: 80, min_wait_time_threshold: 15, current_allocated: 52, last_updated: new Date().toISOString() },
-  { id: '3', facility_id: '5', facility_name: '太空坠落', enabled: 1, max_passes_per_hour: 50, min_wait_time_threshold: 25, current_allocated: 48, last_updated: new Date().toISOString() },
-  { id: '4', facility_id: '6', facility_name: '疯狂大摆锤', enabled: 0, max_passes_per_hour: 45, min_wait_time_threshold: 20, current_allocated: 0, last_updated: new Date().toISOString() },
-  { id: '5', facility_id: '9', facility_name: '星际探险', enabled: 1, max_passes_per_hour: 70, min_wait_time_threshold: 18, current_allocated: 38, last_updated: new Date().toISOString() },
-  { id: '6', facility_id: '11', facility_name: '大峡谷漂流', enabled: 1, max_passes_per_hour: 55, min_wait_time_threshold: 22, current_allocated: 30, last_updated: new Date().toISOString() },
-  { id: '7', facility_id: '15', facility_name: '太空梭', enabled: 1, max_passes_per_hour: 40, min_wait_time_threshold: 25, current_allocated: 35, last_updated: new Date().toISOString() }
-];
-
-const mockAlerts: AlertType[] = [
-  { id: '1', type: '客流预警', level: 'danger', source: '系统监测', message: '冒险世界区域客流密度达到85%，建议启动客流疏导预案', status: 'active', created_at: '2026-06-06 14:25:00' },
-  { id: '2', type: '客流预警', level: 'warning', source: '系统监测', message: '未来科技城区域客流密度达到70%，请密切关注', status: 'active', created_at: '2026-06-06 14:20:00' }
-];
 
 export default TrafficMonitoring;

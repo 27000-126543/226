@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { Row, Col, Card, Table, Button, Modal, Progress, Space, Tag, message, InputNumber, Form, Input } from 'antd';
 import { QrcodeOutlined, EditOutlined, CheckCircleOutlined, WarningOutlined } from '@ant-design/icons';
 import { Ticket } from '../types';
-import QRCode from 'qrcode';
+import api from '@/api';
 
 const TicketManagement: React.FC = () => {
   const [tickets, setTickets] = useState<Ticket[]>([]);
@@ -21,14 +21,10 @@ const TicketManagement: React.FC = () => {
   const loadTickets = async () => {
     setLoading(true);
     try {
-      if (window.electronAPI) {
-        const data = await window.electronAPI.getTickets();
-        setTickets(data);
-      } else {
-        setTickets(mockTickets);
-      }
+      const data = await api.tickets.getAll();
+      setTickets(data);
     } catch (e) {
-      setTickets(mockTickets);
+      message.error('加载票种数据失败');
     }
     setLoading(false);
   };
@@ -41,27 +37,25 @@ const TicketManagement: React.FC = () => {
         return;
       }
 
-      if (window.electronAPI) {
-        const result = await window.electronAPI.generateQRCode(ticket.id);
-        setQrCodeUrl(result.qrCode);
-        setSaleId(result.saleId);
-      } else {
-        const mockSaleId = 'SALE-' + Date.now();
-        const qrData = JSON.stringify({
-          ticketId: ticket.id,
-          ticketName: ticket.name,
-          price: ticket.price,
-          saleId: mockSaleId,
-          timestamp: new Date().toISOString()
-        });
-        const url = await QRCode.toDataURL(qrData, { width: 200, margin: 2 });
-        setQrCodeUrl(url);
-        setSaleId(mockSaleId);
-      }
+      const result = await api.tickets.generateQRCode(ticket.id);
+      setQrCodeUrl(result.qrCode || result.qr_code || result);
+      setSaleId(result.saleId || result.sale_id || '');
       setSelectedTicket(ticket);
       setQrModalVisible(true);
     } catch (e) {
       message.error('生成二维码失败');
+    }
+  };
+
+  const handleRedeem = async () => {
+    if (!qrCodeUrl) return;
+    try {
+      await api.tickets.redeem(qrCodeUrl);
+      message.success('票务核销成功');
+      setQrModalVisible(false);
+      loadTickets();
+    } catch (e) {
+      message.error('核销失败');
     }
   };
 
@@ -80,14 +74,10 @@ const TicketManagement: React.FC = () => {
     try {
       const values = await form.validateFields();
       if (selectedTicket) {
-        if (window.electronAPI) {
-          await window.electronAPI.updateTicket(selectedTicket.id, values);
-        }
-        setTickets(prev => prev.map(t => 
-          t.id === selectedTicket.id ? { ...t, ...values } : t
-        ));
+        await api.tickets.update(selectedTicket.id, values);
         message.success('更新成功');
         setEditModalVisible(false);
+        loadTickets();
       }
     } catch (e) {
       message.error('更新失败');
@@ -250,6 +240,9 @@ const TicketManagement: React.FC = () => {
         footer={[
           <Button key="close" onClick={() => setQrModalVisible(false)}>
             关闭
+          </Button>,
+          <Button key="redeem" type="primary" onClick={handleRedeem}>
+            核销
           </Button>
         ]}
       >
@@ -297,14 +290,5 @@ const TicketManagement: React.FC = () => {
     </div>
   );
 };
-
-const mockTickets: Ticket[] = [
-  { id: '1', type: 'adult', name: '成人票', price: 299, total_stock: 5000, sold_count: 3850, valid_days: 1, description: '成人一日票，适用于18-60岁游客', created_at: '2026-01-01' },
-  { id: '2', type: 'child', name: '儿童票', price: 199, total_stock: 3000, sold_count: 2100, valid_days: 1, description: '儿童一日票，适用于1.2-1.5米儿童', created_at: '2026-01-01' },
-  { id: '3', type: 'senior', name: '老年票', price: 199, total_stock: 2000, sold_count: 1200, valid_days: 1, description: '老年一日票，适用于60岁以上老人', created_at: '2026-01-01' },
-  { id: '4', type: 'family', name: '家庭套票', price: 699, total_stock: 1000, sold_count: 720, valid_days: 1, description: '家庭套票，含2成人+1儿童', created_at: '2026-01-01' },
-  { id: '5', type: 'annual', name: '年卡', price: 1999, total_stock: 500, sold_count: 380, valid_days: 365, description: '全年无限次畅玩年卡', created_at: '2026-01-01' },
-  { id: '6', type: 'fastpass', name: '快速通行证', price: 99, total_stock: 1000, sold_count: 920, valid_days: 1, description: '热门项目快速通行，免排队', created_at: '2026-01-01' }
-];
 
 export default TicketManagement;

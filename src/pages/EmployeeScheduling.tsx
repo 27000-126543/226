@@ -12,6 +12,7 @@ import type { ColumnsType } from 'antd/es/table';
 import type { Dayjs } from 'dayjs';
 import dayjs from 'dayjs';
 import { Employee, Schedule, ShiftChangeRequest } from '../types';
+import api from '@/api';
 
 const { Option } = Select;
 
@@ -20,6 +21,7 @@ const EmployeeScheduling: React.FC = () => {
   const [schedules, setSchedules] = useState<Schedule[]>([]);
   const [shiftRequests, setShiftRequests] = useState<ShiftChangeRequest[]>([]);
   const [loading, setLoading] = useState(false);
+  const [dataLoading, setDataLoading] = useState(false);
   const [selectedDate, setSelectedDate] = useState<Dayjs>(dayjs());
 
   useEffect(() => {
@@ -27,25 +29,24 @@ const EmployeeScheduling: React.FC = () => {
   }, []);
 
   const loadData = async () => {
+    setDataLoading(true);
     try {
-      if (window.electronAPI) {
-        const [e, s, r] = await Promise.all([
-          window.electronAPI.getEmployees(),
-          window.electronAPI.getSchedules(),
-          window.electronAPI.getShiftChangeRequests()
-        ]);
-        setEmployees(e);
-        setSchedules(s);
-        setShiftRequests(r);
-      } else {
-        setEmployees(mockEmployees);
-        setSchedules(mockSchedules);
-        setShiftRequests(mockShiftRequests);
-      }
+      const startDate = dayjs().startOf('week').format('YYYY-MM-DD');
+      const endDate = dayjs().endOf('week').format('YYYY-MM-DD');
+      
+      const [employeesData, schedulesData, requestsData] = await Promise.all([
+        api.employees.getAll(),
+        api.schedules.getByRange(startDate, endDate),
+        api.shiftChanges.getAll()
+      ]);
+      
+      setEmployees(employeesData);
+      setSchedules(schedulesData);
+      setShiftRequests(requestsData);
     } catch (e) {
-      setEmployees(mockEmployees);
-      setSchedules(mockSchedules);
-      setShiftRequests(mockShiftRequests);
+      message.error('加载数据失败，请稍后重试');
+    } finally {
+      setDataLoading(false);
     }
   };
 
@@ -55,18 +56,16 @@ const EmployeeScheduling: React.FC = () => {
       const startDate = dayjs().startOf('week').format('YYYY-MM-DD');
       const endDate = dayjs().endOf('week').format('YYYY-MM-DD');
       
-      if (window.electronAPI) {
-        const result = await window.electronAPI.generateSchedule(startDate, endDate);
-        if (result.success) {
-          message.success(`成功生成 ${result.generated} 条排班记录`);
-          loadData();
-        }
+      const result = await api.schedules.generate(startDate, endDate);
+      await loadData();
+      
+      if (result?.generated) {
+        message.success(`成功生成 ${result.generated} 条排班记录`);
       } else {
         message.success('成功生成本周排班记录');
-        setSchedules(generateMockSchedules());
       }
     } catch (e) {
-      message.error('生成排班失败');
+      message.error('生成排班失败，请稍后重试');
     } finally {
       setLoading(false);
     }
@@ -74,20 +73,11 @@ const EmployeeScheduling: React.FC = () => {
 
   const handleApproveRequest = async (id: string, approved: boolean) => {
     try {
-      if (window.electronAPI) {
-        const result = await window.electronAPI.approveShiftChange(id, approved);
-        if (result.success) {
-          message.success(approved ? '已批准调班申请' : '已拒绝调班申请');
-          loadData();
-        }
-      } else {
-        setShiftRequests(prev => prev.map(r => 
-          r.id === id ? { ...r, status: approved ? 'approved' : 'rejected' } : r
-        ));
-        message.success(approved ? '已批准调班申请' : '已拒绝调班申请');
-      }
+      await api.shiftChanges.approve(id, approved);
+      await loadData();
+      message.success(approved ? '已批准调班申请' : '已拒绝调班申请');
     } catch (e) {
-      message.error('操作失败');
+      message.error('操作失败，请稍后重试');
     }
   };
 
@@ -113,7 +103,7 @@ const EmployeeScheduling: React.FC = () => {
       key: 'skills',
       render: (skills: string) => (
         <Space wrap>
-          {skills.split(',').map((skill, idx) => (
+          {skills && skills.split(',').map((skill, idx) => (
             <Tag key={idx} color="blue">{skill}</Tag>
           ))}
         </Space>
@@ -388,6 +378,7 @@ const EmployeeScheduling: React.FC = () => {
               dataSource={employees}
               rowKey="id"
               pagination={{ pageSize: 8 }}
+              loading={dataLoading}
             />
           </Card>
         </Col>
@@ -404,6 +395,7 @@ const EmployeeScheduling: React.FC = () => {
               dataSource={shiftRequests}
               rowKey="id"
               pagination={{ pageSize: 5 }}
+              loading={dataLoading}
             />
           </Card>
         </Col>
@@ -411,69 +403,5 @@ const EmployeeScheduling: React.FC = () => {
     </div>
   );
 };
-
-const mockEmployees: Employee[] = [
-  { id: '1', name: '张伟', role: '操作员', skills: '过山车操作,设备点检,安全检查', max_hours_per_week: 48, current_hours: 32, status: 'active' },
-  { id: '2', name: '李娜', role: '演员', skills: '舞蹈表演,角色扮演,互动主持', max_hours_per_week: 40, current_hours: 28, status: 'active' },
-  { id: '3', name: '王强', role: '安保', skills: '巡逻执勤,人流疏导,应急处置,消防检查', max_hours_per_week: 48, current_hours: 36, status: 'active' },
-  { id: '4', name: '刘洋', role: '维修工', skills: '机械维修,电气维修,液压系统', max_hours_per_week: 44, current_hours: 30, status: 'active' },
-  { id: '5', name: '陈静', role: '客服', skills: '游客咨询,投诉处理,票务服务,广播播报', max_hours_per_week: 40, current_hours: 24, status: 'active' },
-  { id: '6', name: '杨帆', role: '操作员', skills: '摩天轮操作,设备点检', max_hours_per_week: 48, current_hours: 28, status: 'active' },
-  { id: '7', name: '赵敏', role: '演员', skills: '魔术表演,互动主持', max_hours_per_week: 40, current_hours: 20, status: 'active' },
-  { id: '8', name: '周杰', role: '维修工', skills: 'PLC编程,电气维修', max_hours_per_week: 44, current_hours: 38, status: 'active' },
-  { id: '9', name: '吴涛', role: '安保', skills: '巡逻执勤,应急处置', max_hours_per_week: 48, current_hours: 40, status: 'active' },
-  { id: '10', name: '郑爽', role: '客服', skills: '游客咨询,广播播报', max_hours_per_week: 40, current_hours: 22, status: 'active' },
-  { id: '11', name: '孙磊', role: '操作员', skills: '过山车操作,安全检查', max_hours_per_week: 48, current_hours: 0, status: 'on_leave' },
-  { id: '12', name: '马丽', role: '演员', skills: '舞蹈表演,角色扮演', max_hours_per_week: 40, current_hours: 26, status: 'active' }
-];
-
-const generateMockSchedules = (): Schedule[] => {
-  const schedules: Schedule[] = [];
-  const shiftTypes = ['早班', '中班', '晚班', '休息'];
-  const shiftTimes: Record<string, [string, string]> = {
-    '早班': ['08:00', '16:00'],
-    '中班': ['12:00', '20:00'],
-    '晚班': ['16:00', '22:00'],
-    '休息': ['--:--', '--:--']
-  };
-  const facilities = ['雷霆过山车', '梦幻摩天轮', '旋转木马', '太空坠落', '疯狂大摆锤'];
-
-  for (let i = 0; i < 7; i++) {
-    const date = dayjs().startOf('week').add(i, 'day');
-    const dateStr = date.format('YYYY-MM-DD');
-    
-    mockEmployees.forEach((emp, idx) => {
-      const shiftIdx = (idx + i) % 4;
-      const shiftType = shiftTypes[shiftIdx];
-      const [start, end] = shiftTimes[shiftType];
-      
-      if (shiftType !== '休息') {
-        schedules.push({
-          id: `sched-${dateStr}-${emp.id}`,
-          employee_id: emp.id,
-          employee_name: emp.name,
-          role: emp.role,
-          date: dateStr,
-          shift_type: shiftType,
-          start_time: start,
-          end_time: end,
-          facility_name: facilities[idx % facilities.length]
-        });
-      }
-    });
-  }
-  
-  return schedules;
-};
-
-const mockSchedules = generateMockSchedules();
-
-const mockShiftRequests: ShiftChangeRequest[] = [
-  { id: 'r1', employee_id: '1', employee_name: '张伟', request_date: '2026-06-08', requested_shift: '晚班', reason: '家中有急事，需要调整到晚上班', status: 'pending', created_at: '2026-06-06 10:30:00' },
-  { id: 'r2', employee_id: '3', employee_name: '王强', request_date: '2026-06-07', requested_shift: '早班', reason: '需要参加培训课程', status: 'pending', created_at: '2026-06-06 09:15:00' },
-  { id: 'r3', employee_id: '5', employee_name: '陈静', request_date: '2026-06-09', requested_shift: '休息', reason: '身体不适，需要请假一天', status: 'approved', created_at: '2026-06-05 16:00:00' },
-  { id: 'r4', employee_id: '7', employee_name: '赵敏', request_date: '2026-06-10', requested_shift: '中班', reason: '需要和同事换班', status: 'rejected', created_at: '2026-06-04 14:20:00' },
-  { id: 'r5', employee_id: '9', employee_name: '吴涛', request_date: '2026-06-07', requested_shift: '晚班', reason: '个人事务处理', status: 'pending', created_at: '2026-06-06 11:00:00' }
-];
 
 export default EmployeeScheduling;

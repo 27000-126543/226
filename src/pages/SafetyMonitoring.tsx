@@ -14,11 +14,14 @@ import {
 import ReactECharts from 'echarts-for-react';
 import type { ColumnsType } from 'antd/es/table';
 import { SafetyMonitoring as SafetyMonitoringType, Alert } from '../types';
+import api from '@/api';
 
 const SafetyMonitoring: React.FC = () => {
   const [monitoringData, setMonitoringData] = useState<SafetyMonitoringType[]>([]);
   const [alerts, setAlerts] = useState<Alert[]>([]);
   const [evacuationModalVisible, setEvacuationModalVisible] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const [evacuationSteps, setEvacuationSteps] = useState<any[]>([]);
 
   useEffect(() => {
     loadData();
@@ -27,22 +30,22 @@ const SafetyMonitoring: React.FC = () => {
   }, []);
 
   const loadData = async () => {
+    setLoading(true);
     try {
-      if (window.electronAPI) {
-        const [m, a] = await Promise.all([
-          window.electronAPI.getSafetyMonitoring(),
-          window.electronAPI.getAlerts()
-        ]);
-        setMonitoringData(m);
-        setAlerts(a);
-      } else {
-        setMonitoringData(mockMonitoringData);
-        setAlerts(mockAlerts);
+      const [m, a, procedure] = await Promise.all([
+        api.safety.getMonitoring(),
+        api.alerts.getAll(),
+        api.safety.getProcedure()
+      ]);
+      setMonitoringData(m);
+      setAlerts(a);
+      if (procedure && procedure.steps) {
+        setEvacuationSteps(procedure.steps);
       }
     } catch (e) {
-      setMonitoringData(mockMonitoringData);
-      setAlerts(mockAlerts);
+      message.error('加载数据失败');
     }
+    setLoading(false);
   };
 
   const handleStartEvacuation = () => {
@@ -53,11 +56,55 @@ const SafetyMonitoring: React.FC = () => {
       okText: '确认启动',
       okType: 'danger',
       cancelText: '取消',
-      onOk: () => {
-        message.success('应急疏散流程已启动！正在通知所有工作人员...');
-        setEvacuationModalVisible(true);
+      onOk: async () => {
+        try {
+          await api.safety.triggerEvacuation('手动触发');
+          message.success('应急疏散流程已启动！正在通知所有工作人员...');
+          setEvacuationModalVisible(true);
+        } catch (e) {
+          message.error('启动应急疏散失败');
+        }
       }
     });
+  };
+
+  const handleCancelEvacuation = () => {
+    Modal.confirm({
+      title: '取消应急疏散',
+      icon: <WarningOutlined style={{ color: '#faad14' }} />,
+      content: '确认取消应急疏散状态吗？',
+      okText: '确认取消',
+      cancelText: '返回',
+      onOk: async () => {
+        try {
+          await api.safety.cancelEvacuation();
+          message.success('应急疏散已取消');
+          setEvacuationModalVisible(false);
+        } catch (e) {
+          message.error('取消应急疏散失败');
+        }
+      }
+    });
+  };
+
+  const handleSimulate = async () => {
+    try {
+      await api.safety.simulate();
+      message.success('模拟数据已生成');
+      loadData();
+    } catch (e) {
+      message.error('模拟数据生成失败');
+    }
+  };
+
+  const handleResolveAlert = async (id: string) => {
+    try {
+      await api.alerts.resolve(id);
+      message.success('告警已处理');
+      loadData();
+    } catch (e) {
+      message.error('处理告警失败');
+    }
   };
 
   const getGaugeOption = (value: number, max: number, title: string, unit: string, color: string) => ({
@@ -303,7 +350,7 @@ const SafetyMonitoring: React.FC = () => {
   const warningAlerts = alerts.filter(a => (a.level === 'warning' || a.level === 'danger') && a.status === 'active').length;
   const normalDevices = monitoringData.filter(m => m.status === 'normal').length;
 
-  const evacuationSteps = [
+  const defaultEvacuationSteps = [
     { title: '第一步', content: '立即停止所有游乐设施运行，确保游客安全' },
     { title: '第二步', content: '启动应急广播系统，告知游客疏散路线' },
     { title: '第三步', content: '各区域工作人员引导游客前往最近的安全集合点' },
@@ -312,10 +359,28 @@ const SafetyMonitoring: React.FC = () => {
     { title: '第六步', content: '清点各区域人数，确认所有人员安全撤离' }
   ];
 
+  const displaySteps = evacuationSteps.length > 0 ? evacuationSteps : defaultEvacuationSteps;
+
+  const avgRotation = monitoringData.length > 0 
+    ? monitoringData.reduce((sum, m) => sum + (m.rotation_speed || 0), 0) / monitoringData.length 
+    : 0;
+  const avgCurrent = monitoringData.length > 0 
+    ? monitoringData.reduce((sum, m) => sum + (m.current || 0), 0) / monitoringData.length 
+    : 0;
+  const avgTemperature = monitoringData.length > 0 
+    ? monitoringData.reduce((sum, m) => sum + (m.temperature || 0), 0) / monitoringData.length 
+    : 0;
+  const avgVibration = monitoringData.length > 0 
+    ? monitoringData.reduce((sum, m) => sum + (m.vibration || 0), 0) / monitoringData.length 
+    : 0;
+
   return (
     <div>
       <div className="page-header">
         <div className="page-title">安全监测与应急</div>
+        <Button onClick={handleSimulate} size="small">
+          模拟数据
+        </Button>
       </div>
 
       <Row gutter={[16, 16]} style={{ marginBottom: 24 }}>
@@ -378,7 +443,7 @@ const SafetyMonitoring: React.FC = () => {
         <Col span={6}>
           <Card title="转速监测">
             <ReactECharts
-              option={getGaugeOption(75.6, 120, '平均转速', 'rpm', '#1677ff')}
+              option={getGaugeOption(avgRotation, 120, '平均转速', 'rpm', '#1677ff')}
               style={{ height: 220 }}
             />
           </Card>
@@ -386,7 +451,7 @@ const SafetyMonitoring: React.FC = () => {
         <Col span={6}>
           <Card title="电流监测">
             <ReactECharts
-              option={getGaugeOption(32.4, 60, '平均电流', 'A', '#52c41a')}
+              option={getGaugeOption(avgCurrent, 60, '平均电流', 'A', '#52c41a')}
               style={{ height: 220 }}
             />
           </Card>
@@ -394,7 +459,7 @@ const SafetyMonitoring: React.FC = () => {
         <Col span={6}>
           <Card title="温度监测">
             <ReactECharts
-              option={getGaugeOption(38.5, 70, '平均温度', '°C', '#fa8c16')}
+              option={getGaugeOption(avgTemperature, 70, '平均温度', '°C', '#fa8c16')}
               style={{ height: 220 }}
             />
           </Card>
@@ -402,7 +467,7 @@ const SafetyMonitoring: React.FC = () => {
         <Col span={6}>
           <Card title="振动监测">
             <ReactECharts
-              option={getGaugeOption(2.8, 6, '平均振动', 'mm/s', '#722ed1')}
+              option={getGaugeOption(avgVibration, 6, '平均振动', 'mm/s', '#722ed1')}
               style={{ height: 220 }}
             />
           </Card>
@@ -418,6 +483,7 @@ const SafetyMonitoring: React.FC = () => {
               rowKey="id"
               pagination={{ pageSize: 6 }}
               size="small"
+              loading={loading}
             />
           </Card>
         </Col>
@@ -429,7 +495,14 @@ const SafetyMonitoring: React.FC = () => {
             <List
               dataSource={alerts.filter(a => a.status === 'active').slice(0, 6)}
               renderItem={(item) => (
-                <List.Item style={{ padding: '12px 0', borderBottom: '1px solid #f0f0f0' }}>
+                <List.Item 
+                  style={{ padding: '12px 0', borderBottom: '1px solid #f0f0f0' }}
+                  actions={[
+                    <Button type="link" size="small" onClick={() => handleResolveAlert(item.id)}>
+                      处理
+                    </Button>
+                  ]}
+                >
                   <List.Item.Meta
                     avatar={
                       <Tag color={getAlertLevelColor(item.level)} style={{ marginRight: 0 }}>
@@ -476,6 +549,9 @@ const SafetyMonitoring: React.FC = () => {
           <Button key="close" onClick={() => setEvacuationModalVisible(false)}>
             关闭
           </Button>,
+          <Button key="cancel" onClick={handleCancelEvacuation} type="default">
+            取消疏散
+          </Button>,
           <Button key="contact" type="primary" icon={<PhoneOutlined />}>
             联系应急指挥部
           </Button>
@@ -483,7 +559,7 @@ const SafetyMonitoring: React.FC = () => {
       >
         <div style={{ padding: '16px 0' }}>
           <Space direction="vertical" size="middle" style={{ width: '100%' }}>
-            {evacuationSteps.map((step, idx) => (
+            {displaySteps.map((step, idx) => (
               <Card key={idx} size="small">
                 <div style={{ display: 'flex', alignItems: 'flex-start' }}>
                   <div style={{
@@ -537,27 +613,5 @@ const SafetyMonitoring: React.FC = () => {
     </div>
   );
 };
-
-const mockMonitoringData: SafetyMonitoringType[] = [
-  { id: 'm1', facility_id: '1', facility_name: '雷霆过山车', timestamp: new Date().toISOString(), rotation_speed: 85.6, current: 42.3, temperature: 45.2, vibration: 3.2, status: 'normal' },
-  { id: 'm2', facility_id: '2', facility_name: '梦幻摩天轮', timestamp: new Date().toISOString(), rotation_speed: 25.4, current: 18.5, temperature: 32.1, vibration: 1.2, status: 'normal' },
-  { id: 'm3', facility_id: '3', facility_name: '旋转木马', timestamp: new Date().toISOString(), rotation_speed: 15.2, current: 8.3, temperature: 28.5, vibration: 0.5, status: 'normal' },
-  { id: 'm4', facility_id: '5', facility_name: '太空坠落', timestamp: new Date().toISOString(), rotation_speed: 95.8, current: 52.1, temperature: 58.3, vibration: 4.8, status: 'warning' },
-  { id: 'm5', facility_id: '6', facility_name: '疯狂大摆锤', timestamp: new Date().toISOString(), rotation_speed: 68.4, current: 35.6, temperature: 42.0, vibration: 2.8, status: 'normal' },
-  { id: 'm6', facility_id: '7', facility_name: '加勒比海盗', timestamp: new Date().toISOString(), rotation_speed: 32.1, current: 22.4, temperature: 35.2, vibration: 1.8, status: 'normal' },
-  { id: 'm7', facility_id: '8', facility_name: '欢乐碰碰车', timestamp: new Date().toISOString(), rotation_speed: 0, current: 15.2, temperature: 30.5, vibration: 0.3, status: 'normal' },
-  { id: 'm8', facility_id: '9', facility_name: '星际探险', timestamp: new Date().toISOString(), rotation_speed: 0, current: 25.8, temperature: 38.2, vibration: 0.8, status: 'normal' },
-  { id: 'm9', facility_id: '12', facility_name: '小飞象', timestamp: new Date().toISOString(), rotation_speed: 20.5, current: 12.3, temperature: 29.8, vibration: 0.9, status: 'normal' },
-  { id: 'm10', facility_id: '15', facility_name: '太空梭', timestamp: new Date().toISOString(), rotation_speed: 88.2, current: 48.5, temperature: 52.1, vibration: 4.2, status: 'warning' }
-];
-
-const mockAlerts: Alert[] = [
-  { id: 'a1', type: '设备异常', level: 'critical', source: '系统监测', message: '太空坠落振动值超过安全阈值，需要紧急停机检查', status: 'active', created_at: '2026-06-06 14:35:00' },
-  { id: 'a2', type: '设备异常', level: 'danger', source: '系统监测', message: '太空梭温度传感器读数偏高，建议检查散热系统', status: 'active', created_at: '2026-06-06 14:30:00' },
-  { id: 'a3', type: '安全告警', level: 'warning', source: '安保系统', message: '冒险世界区域发现未授权人员进入', status: 'active', created_at: '2026-06-06 14:25:00' },
-  { id: 'a4', type: '设备异常', level: 'warning', source: '系统监测', message: '雷霆过山车电流波动异常，需要关注', status: 'active', created_at: '2026-06-06 14:20:00' },
-  { id: 'a5', type: '客流预警', level: 'info', source: '系统监测', message: '梦幻王国区域客流密度达到65%', status: 'active', created_at: '2026-06-06 14:15:00' },
-  { id: 'a6', type: '安全告警', level: 'critical', source: '消防系统', message: '梦幻摩天轮温度传感器读数异常', status: 'resolved', created_at: '2026-06-06 13:00:00', resolved_at: '2026-06-06 13:15:00', resolved_by: '张工' }
-];
 
 export default SafetyMonitoring;

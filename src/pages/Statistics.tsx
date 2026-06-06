@@ -3,9 +3,8 @@ import { Row, Col, Card, Select, DatePicker, Button, Space, message, Statistic }
 import { DownloadOutlined, BarChartOutlined, LineChartOutlined, PieChartOutlined, DollarOutlined } from '@ant-design/icons';
 import ReactECharts from 'echarts-for-react';
 import { Statistic as StatisticType, Facility } from '../types';
-import jsPDF from 'jspdf';
-import html2canvas from 'html2canvas';
 import dayjs, { Dayjs } from 'dayjs';
+import api from '@/api';
 
 const { RangePicker } = DatePicker;
 const { Option } = Select;
@@ -28,25 +27,26 @@ const Statistics: React.FC = () => {
   const loadData = async () => {
     setLoading(true);
     try {
-      if (window.electronAPI) {
-        const [stats, facs] = await Promise.all([
-          window.electronAPI.getStatistics({
-            facility_id: selectedFacility !== 'all' ? selectedFacility : undefined,
-            area: selectedArea !== 'all' ? selectedArea : undefined,
-            start_date: dateRange[0].format('YYYY-MM-DD'),
-            end_date: dateRange[1].format('YYYY-MM-DD')
-          }),
-          window.electronAPI.getFacilities()
-        ]);
-        setStatistics(stats);
-        setFacilities(facs);
-      } else {
-        setStatistics(mockStatistics);
-        setFacilities(mockFacilities);
+      const params: any = {};
+      if (selectedFacility !== 'all') {
+        params.facility_id = selectedFacility;
       }
+      if (selectedArea !== 'all') {
+        params.area = selectedArea;
+      }
+      if (dateRange && dateRange[0] && dateRange[1]) {
+        params.start_date = dateRange[0].format('YYYY-MM-DD');
+        params.end_date = dateRange[1].format('YYYY-MM-DD');
+      }
+      
+      const [stats, facs] = await Promise.all([
+        api.statistics.get(params),
+        api.facilities.getAll()
+      ]);
+      setStatistics(stats);
+      setFacilities(facs);
     } catch (e) {
-      setStatistics(mockStatistics);
-      setFacilities(mockFacilities);
+      message.error('加载统计数据失败');
     }
     setLoading(false);
   };
@@ -187,31 +187,10 @@ const Statistics: React.FC = () => {
   const exportPDF = async () => {
     try {
       message.loading('正在生成PDF报告...');
-      
-      if (window.electronAPI) {
-        const result = await window.electronAPI.exportPDFReport({
-          start_date: dateRange[0].format('YYYY-MM-DD'),
-          end_date: dateRange[1].format('YYYY-MM-DD'),
-          facility_id: selectedFacility !== 'all' ? selectedFacility : undefined,
-          area: selectedArea !== 'all' ? selectedArea : undefined
-        });
-        if (result.success) {
-          message.success(result.message);
-        } else {
-          throw new Error(result.message);
-        }
-      } else {
-        if (chartRef.current) {
-          const canvas = await html2canvas(chartRef.current, { scale: 2 });
-          const imgData = canvas.toDataURL('image/png');
-          const pdf = new jsPDF('l', 'mm', 'a4');
-          const imgWidth = 280;
-          const imgHeight = (canvas.height * imgWidth) / canvas.width;
-          pdf.addImage(imgData, 'PNG', 10, 10, imgWidth, imgHeight);
-          pdf.save(`统计报告_${dateRange[0].format('YYYYMMDD')}_${dateRange[1].format('YYYYMMDD')}.pdf`);
-          message.success('PDF导出成功');
-        }
-      }
+      const year = dateRange[0].year();
+      const month = dateRange[0].month() + 1;
+      api.statistics.downloadPDF(year, month);
+      message.success('PDF报告已生成');
     } catch (e) {
       message.error('PDF导出失败');
     }
@@ -325,12 +304,12 @@ const Statistics: React.FC = () => {
       <div ref={chartRef}>
         <Row gutter={[16, 16]} style={{ marginBottom: 16 }}>
           <Col span={16}>
-            <Card title="游客量趋势">
+            <Card title="游客量趋势" loading={loading}>
               <ReactECharts option={getVisitorTrendOption()} style={{ height: 300 }} />
             </Card>
           </Col>
           <Col span={8}>
-            <Card title="各区域收入分布">
+            <Card title="各区域收入分布" loading={loading}>
               <ReactECharts option={getRevenueOption()} style={{ height: 300 }} />
             </Card>
           </Col>
@@ -338,18 +317,18 @@ const Statistics: React.FC = () => {
 
         <Row gutter={[16, 16]}>
           <Col span={12}>
-            <Card title="平均排队时间趋势">
+            <Card title="平均排队时间趋势" loading={loading}>
               <ReactECharts option={getWaitTimeOption()} style={{ height: 300 }} />
             </Card>
           </Col>
           <Col span={12}>
-            <Card title="设备利用率趋势">
+            <Card title="设备利用率趋势" loading={loading}>
               <ReactECharts option={getUtilizationOption()} style={{ height: 300 }} />
             </Card>
           </Col>
         </Row>
 
-        <Card title="各区域统计数据" style={{ marginTop: 16 }}>
+        <Card title="各区域统计数据" style={{ marginTop: 16 }} loading={loading}>
           <Row gutter={[16, 16]}>
             {Object.entries(getAreaStats()).map(([area, data]) => (
               <Col span={8} key={area}>
@@ -377,29 +356,5 @@ const Statistics: React.FC = () => {
     </div>
   );
 };
-
-const mockFacilities: Facility[] = [
-  { id: '1', name: '雷霆过山车', type: '过山车', capacity: 24, duration: 5, height_limit: 140, status: '运行中', area: '冒险世界', x_position: 150, y_position: 120, total_runs: 500, total_runtime: 2500 },
-  { id: '2', name: '梦幻摩天轮', type: '摩天轮', capacity: 120, duration: 15, height_limit: 0, status: '运行中', area: '梦幻王国', x_position: 400, y_position: 100, total_runs: 200, total_runtime: 3000 },
-  { id: '3', name: '旋转木马', type: '旋转木马', capacity: 40, duration: 8, height_limit: 0, status: '运行中', area: '童话小镇', x_position: 600, y_position: 150, total_runs: 800, total_runtime: 6400 },
-  { id: '4', name: '激流探险', type: '激流勇进', capacity: 20, duration: 10, height_limit: 120, status: '维护中', area: '水上乐园', x_position: 200, y_position: 300, total_runs: 350, total_runtime: 3500 },
-  { id: '5', name: '太空坠落', type: '跳楼机', capacity: 16, duration: 3, height_limit: 130, status: '运行中', area: '未来科技城', x_position: 700, y_position: 250, total_runs: 600, total_runtime: 1800 }
-];
-
-const mockStatistics: StatisticType[] = Array.from({ length: 30 }, (_, i) => {
-  const date = dayjs().subtract(29 - i, 'day').format('YYYY-MM-DD');
-  const areas = ['欢乐时光区', '冒险世界', '梦幻王国', '水上乐园', '未来科技城', '童话小镇', '探险岛'];
-  return areas.map((area, idx) => ({
-    id: `${i}-${idx}`,
-    date,
-    facility_id: `facility-${idx}`,
-    area,
-    total_visitors: Math.floor(Math.random() * 3000) + 1000,
-    avg_wait_time: Math.floor(Math.random() * 30) + 10,
-    utilization_rate: Math.random() * 40 + 40,
-    revenue: Math.floor(Math.random() * 80000) + 20000,
-    period: 'daily'
-  }));
-}).flat();
 
 export default Statistics;
